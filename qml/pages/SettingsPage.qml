@@ -7,6 +7,9 @@ import "../theme"
 Item {
     id: root
     property string pendingAccountAction: ""
+    property bool diagnosticsExpanded: false
+    LayoutMirroring.enabled: I18n.rtl
+    LayoutMirroring.childrenInherit: true
 
     function confirmAccountAction(action) {
         pendingAccountAction = action
@@ -54,13 +57,14 @@ Item {
                     StyledComboBox {
                         Layout.fillWidth: true
                         property var values: [
-                            "system", "dark", "light", "aurora"
+                            "system", "dark", "light", "aurora", "warp"
                         ]
                         model: [
                             I18n.t("system", "System"),
                             I18n.t("dark", "Dark"),
                             I18n.t("light", "Light"),
-                            I18n.t("aurora", "Aurora")
+                            I18n.t("aurora", "Aurora"),
+                            I18n.warp("WARP Theme")
                         ]
                         currentIndex: Math.max(
                             0, values.indexOf(AppController.theme)
@@ -381,8 +385,6 @@ Item {
                 Flow {
                     Layout.fillWidth: true
                     Layout.preferredHeight: childrenRect.height
-                    layoutDirection: I18n.rtl
-                        ? Qt.RightToLeft : Qt.LeftToRight
                     spacing: 8
                     AppButton {
                         visible: !AppController.managedAccount
@@ -694,14 +696,13 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         visible: AppController.updateError.length > 0
-                        text: AppController.updateError
+                        text: I18n.directionalText(I18n.warpOutput(AppController.updateError))
+                        textFormat: Text.PlainText
                         color: Theme.danger
                         font.pixelSize: 10
                         elide: Text.ElideRight
                     }
                     Flow {
-                        visible: AppController.pywarpUpdateAvailable
-                            || AppController.warpUpdateAvailable
                         Layout.fillWidth: true
                         Layout.preferredHeight: visible
                             ? childrenRect.height : 0
@@ -719,7 +720,187 @@ Item {
                             text: I18n.t("open_warp", "Open WARP")
                             onClicked: AppController.openWarpApplication()
                         }
+                        AppButton {
+                            implicitHeight: 44
+                            text: I18n.warp("WARP release notes")
+                            onClicked: AppController.openWarpDownload()
+                        }
                     }
+                }
+            }
+
+            Panel {
+                Layout.fillWidth: true
+                padding: 12
+                RowLayout {
+                    Layout.fillWidth: true
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.warp("WARP diagnostics")
+                            color: Theme.text
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.Wrap
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.directionalText(AppController.diagnosticExportPending
+                                ? I18n.warp("Collecting diagnostics…")
+                                : I18n.reasonTitle(AppController.reasonCode,
+                                    AppController.status, AppController.reasonTitle))
+                            color: Theme.textMuted
+                            font.pixelSize: 14
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                    AppButton {
+                        implicitHeight: 44
+                        text: I18n.warp(root.diagnosticsExpanded ? "Hide" : "Details")
+                        checkable: true
+                        checked: root.diagnosticsExpanded
+                        Accessible.name: I18n.warp(root.diagnosticsExpanded
+                            ? "Hide WARP diagnostics details" : "Show WARP diagnostics details")
+                        onClicked: root.diagnosticsExpanded = !root.diagnosticsExpanded
+                    }
+                }
+                ColumnLayout {
+                    visible: root.diagnosticsExpanded
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Text {
+                        Layout.fillWidth: true
+                        text: I18n.directionalText(I18n.reason(AppController.reasonCode,
+                            AppController.status, AppController.reason))
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Theme.textMuted
+                        font.pixelSize: 14
+                    }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: width >= 420 ? 2 : 1
+                        rowSpacing: 4
+                        columnSpacing: 12
+                        Repeater {
+                            model: AppController.tunnelDetails
+                            Text {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: I18n.directionalText(I18n.warp(modelData.label)
+                                    + ": " + I18n.warpOutput(modelData.value))
+                                textFormat: Text.PlainText
+                                color: Theme.text
+                                font.pixelSize: 14
+                            }
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: AppController.connected && AppController.tunnelDetails.length === 0
+                        text: I18n.warp("No tunnel addresses or MTU reported.")
+                        wrapMode: Text.Wrap
+                        color: Theme.textMuted
+                        font.pixelSize: 14
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: implicitHeight
+                        spacing: 8
+                        AppButton {
+                            implicitHeight: 44
+                            text: I18n.warp("Export local ZIP")
+                            enabled: !AppController.diagnosticExportPending
+                            onClicked: AppController.exportWarpDiagnostics()
+                        }
+                        AppButton {
+                            implicitHeight: 44
+                            text: I18n.warp("Open folder")
+                            visible: AppController.diagnosticArchiveReady
+                            onClicked: AppController.openWarpDiagnosticFolder()
+                        }
+                        AppButton {
+                            implicitHeight: 44
+                            visible: AppController.virtualNetworksAvailable
+                            enabled: !AppController.virtualNetworksPending
+                            text: AppController.virtualNetworksPending
+                                ? I18n.t("checking", "Checking…") : I18n.warp("List virtual networks")
+                            onClicked: AppController.refreshVirtualNetworks()
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: I18n.directionalText(I18n.warpOutput(AppController.diagnosticMessage)
+                            || I18n.warp("Review the ZIP for device and network details before sharing."))
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        color: Theme.textMuted
+                        font.pixelSize: 14
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: AppController.virtualNetworksAvailable && text.length > 0
+                        text: AppController.registered
+                            ? I18n.directionalText(I18n.warpOutput(AppController.virtualNetworks)) : ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Theme.text
+                        font.pixelSize: 14
+                    }
+                }
+            }
+
+            Panel {
+                Layout.fillWidth: true
+                padding: 12
+                RowLayout {
+                    Layout.fillWidth: true
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.warp("Global Acceleration")
+                            color: Theme.text
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.Wrap
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.warp(!AppController.managedAccount
+                                ? "Requires a Cloudflare Zero Trust organization. Not available for personal WARP."
+                                : !AppController.accelerationAvailable
+                                ? "The installed WARP CLI does not report support. Check for a WARP update."
+                                : "Your organization controls this feature. When enabled, WARP selects the endpoint automatically.")
+                            color: Theme.textMuted
+                            font.pixelSize: 14
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                    AppButton {
+                        implicitHeight: 44
+                        visible: AppController.accelerationAvailable
+                        enabled: !AppController.accelerationPending
+                        text: AppController.accelerationPending
+                            ? I18n.t("checking", "Checking…")
+                            : I18n.warp(AppController.accelerationStatus.length > 0
+                                ? "Refresh" : "Check status")
+                        Accessible.name: I18n.warp("Check Global Acceleration status")
+                        onClicked: AppController.refreshAccelerationStatus()
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    visible: AppController.accelerationAvailable && text.length > 0
+                    text: I18n.directionalText(I18n.warpOutput(AppController.accelerationStatus))
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: Theme.text
+                    font.pixelSize: 14
                 }
             }
 

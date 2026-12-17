@@ -1203,10 +1203,9 @@ Item {
                         glowColor: AppController.managedAccount
                             ? Theme.secondary : Theme.accent
 
-                        RowLayout {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            layoutDirection: I18n.rtl
-                                ? Qt.RightToLeft : Qt.LeftToRight
+                            spacing: 10
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 4
@@ -1241,17 +1240,16 @@ Item {
                                 }
                             }
                             ColumnLayout {
-                                Layout.preferredWidth:
-                                    AppController.autoSelecting ? 120 : 310
+                                Layout.fillWidth: true
                                 spacing: 6
                                 Flow {
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight:
-                                        childrenRect.height
+                                    Layout.preferredHeight: implicitHeight
                                     layoutDirection: I18n.rtl
                                         ? Qt.RightToLeft : Qt.LeftToRight
                                     spacing: 8
                                     AppButton {
+                                        implicitHeight: 44
                                         visible:
                                             AppController.autoSelecting
                                         text: I18n.t(
@@ -1263,6 +1261,7 @@ Item {
                                                 .cancelAutoSelection()
                                     }
                                     AppButton {
+                                        implicitHeight: 44
                                         visible:
                                             !AppController.autoSelecting
                                         text: I18n.t(
@@ -1271,11 +1270,13 @@ Item {
                                         primary: true
                                         enabled:
                                             !AppController.managedAccount
+                                            && !AppController.busy
                                         onClicked:
                                             AppController
                                                 .startQuickSelection()
                                     }
                                     AppButton {
+                                        implicitHeight: 44
                                         visible:
                                             !AppController.autoSelecting
                                         text: I18n.t(
@@ -1284,6 +1285,7 @@ Item {
                                         )
                                         enabled:
                                             !AppController.managedAccount
+                                            && !AppController.busy
                                         onClicked:
                                             AppController
                                                 .startFullSelection()
@@ -1387,24 +1389,30 @@ Item {
                                                 + AppController.autoTestIndex
                                                 + "/"
                                                 + AppController.autoTestTotal
+                                            : AppController.autoRestoring
+                                            ? I18n.warp("Restoring previous WARP setup…")
+                                            : AppController.autoProfile.length > 0
+                                            ? I18n.autoProfile(AppController.autoProfile)
                                             : I18n.t(
                                                 "ready_to_test",
                                                 "Ready to test this network"
                                             )
                                         color: Theme.text
+                                        wrapMode: Text.Wrap
                                         font.pixelSize: 12
                                         font.weight: Font.DemiBold
                                         horizontalAlignment: I18n.rtl
                                             ? Text.AlignRight : Text.AlignLeft
                                     }
                                     Text {
-                                        text: AppController.autoProgress + "%"
+                                        text: I18n.technical(AppController.autoProgress + "%")
                                         color: Theme.accent
                                         font.pixelSize: 12
                                     }
                                 }
                                 Text {
                                     Layout.fillWidth: true
+                                    visible: AppController.autoSelecting
                                     text: I18n.directionalText(
                                         I18n.autoProfile(
                                             AppController.autoProfile
@@ -1433,7 +1441,8 @@ Item {
                                         )
                                     )
                                     color: Theme.textFaint
-                                    font.pixelSize: 10
+                                    font.pixelSize: 14
+                                    wrapMode: Text.Wrap
                                     horizontalAlignment: I18n.rtl
                                         ? Text.AlignRight : Text.AlignLeft
                                 }
@@ -1442,9 +1451,20 @@ Item {
                     }
 
                     Panel {
+                        id: resultsPanel
                         visible: AppController.smartResultCount > 0
                         Layout.fillWidth: true
                         padding: 16
+                        readonly property var metricLabels: [
+                            I18n.warp("HTTPS time"), I18n.warp("Probe failures")
+                        ]
+                        readonly property real timeWidth: Math.max(92, timeHeading.implicitWidth + 8)
+                        readonly property real failureWidth: Math.max(92, failureHeading.implicitWidth + 8)
+                        readonly property real actionWidth: Math.max(64, actionLabel.implicitWidth + 24)
+                        readonly property bool compactRows:
+                            width - 2 * padding < timeWidth + failureWidth + actionWidth + 234
+                        readonly property real compactMetricWidth:
+                            Math.max(0, (width - 2 * padding - 48 - actionWidth) / 2)
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -1455,10 +1475,9 @@ Item {
                                 spacing: 2
                                 Text {
                                     Layout.fillWidth: true
-                                    text: I18n.t(
-                                        "full_results",
-                                        "Full comparison results"
-                                    )
+                                    text: AppController.autoFullTest
+                                        ? I18n.t("full_results", "Full comparison results")
+                                        : I18n.warp("Quick test results")
                                     color: Theme.text
                                     font.pixelSize: 14
                                     font.weight: Font.DemiBold
@@ -1467,15 +1486,14 @@ Item {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: I18n.t(
-                                        "results_hint",
-                                        "Working profiles are sorted by lower packet loss, then lower latency."
+                                    text: I18n.warp(
+                                        "Working profiles are sorted by fewer failed HTTPS probes, then shorter request time."
                                     )
                                     color: Theme.textMuted
-                                    font.pixelSize: 9
+                                    font.pixelSize: 14
                                     horizontalAlignment: I18n.rtl
                                         ? Text.AlignRight : Text.AlignLeft
-                                    elide: Text.ElideRight
+                                    wrapMode: Text.Wrap
                                 }
                             }
                             Text {
@@ -1486,129 +1504,180 @@ Item {
                             }
                         }
 
-                        Repeater {
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            GridLayout {
+                                visible: !resultsPanel.compactRows
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 12
+                                Layout.rightMargin: 12
+                                Layout.bottomMargin: 8
+                                columns: 4
+                                columnSpacing: 12
+                                layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: I18n.t("profiles", "Profiles")
+                                    horizontalAlignment: I18n.rtl ? Text.AlignRight : Text.AlignLeft
+                                    color: Theme.textMuted
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    id: timeHeading
+                                    Layout.preferredWidth: resultsPanel.timeWidth
+                                    Layout.minimumWidth: Layout.preferredWidth
+                                    Layout.maximumWidth: Layout.preferredWidth
+                                    text: resultsPanel.metricLabels[0]
+                                    horizontalAlignment: Text.AlignHCenter
+                                    color: Theme.textMuted
+                                    font.pixelSize: 14
+                                }
+                                Text {
+                                    id: failureHeading
+                                    Layout.preferredWidth: resultsPanel.failureWidth
+                                    Layout.minimumWidth: Layout.preferredWidth
+                                    Layout.maximumWidth: Layout.preferredWidth
+                                    text: resultsPanel.metricLabels[1]
+                                    horizontalAlignment: Text.AlignHCenter
+                                    color: Theme.textMuted
+                                    font.pixelSize: 14
+                                }
+                                Item {
+                                    Layout.preferredWidth: resultsPanel.actionWidth
+                                    Layout.minimumWidth: Layout.preferredWidth
+                                    Layout.maximumWidth: Layout.preferredWidth
+                                    Text {
+                                        id: actionLabel
+                                        visible: false
+                                        text: I18n.t("use_profile", "Use")
+                                        font.pixelSize: 14
+                                    }
+                                }
+                            }
+
+                            Repeater {
                             model: AppController.smartResultModel
                             Rectangle {
+                                id: resultItem
                                 required property int index
                                 required property string profile
                                 required property string latency
                                 required property string loss
+                                required property string status
                                 required property bool working
                                 required property bool recommended
 
                                 Layout.fillWidth: true
-                                implicitHeight: 58
-                                radius: 10
-                                color: Theme.surfaceRaised
-                                border.color: recommended
-                                    ? Theme.success : Theme.border
+                                implicitHeight: resultRow.implicitHeight + 20
+                                color: recommended ? Theme.successSoft
+                                    : index % 2 === 0 ? Theme.surfaceRaised : Theme.surface
 
-                                RowLayout {
+                                Rectangle {
+                                    anchors.top: parent.top
+                                    width: parent.width
+                                    height: 1
+                                    color: Theme.border
+                                }
+
+                                GridLayout {
+                                    id: resultRow
                                     anchors.fill: parent
                                     anchors.leftMargin: 12
                                     anchors.rightMargin: 12
-                                    spacing: 10
-                                    layoutDirection: I18n.rtl
-                                        ? Qt.RightToLeft : Qt.LeftToRight
+                                    anchors.topMargin: 10
+                                    anchors.bottomMargin: 10
+                                    columns: resultsPanel.compactRows ? 3 : 4
+                                    columnSpacing: 12
+                                    rowSpacing: 8
+                                    layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
                                     ColumnLayout {
+                                        Layout.columnSpan: resultsPanel.compactRows ? 3 : 1
                                         Layout.fillWidth: true
-                                        spacing: 2
+                                        Layout.minimumWidth: 0
+                                        spacing: 4
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            layoutDirection: I18n.rtl ? Qt.RightToLeft : Qt.LeftToRight
+                                            Text {
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 0
+                                                text: I18n.directionalText(I18n.technical(profile))
+                                                color: Theme.text
+                                                font.pixelSize: 14
+                                                font.weight: Font.DemiBold
+                                                horizontalAlignment: I18n.rtl ? Text.AlignRight : Text.AlignLeft
+                                                wrapMode: Text.Wrap
+                                            }
+                                            Text {
+                                                visible: recommended
+                                                text: I18n.t("recommended", "Recommended")
+                                                color: Theme.success
+                                                font.pixelSize: 12
+                                                font.weight: Font.Bold
+                                            }
+                                        }
                                         Text {
                                             Layout.fillWidth: true
-                                            text: I18n.directionalText(profile)
-                                            color: Theme.text
-                                            font.pixelSize: 11
-                                            font.weight: Font.DemiBold
-                                            horizontalAlignment: I18n.rtl
-                                                ? Text.AlignRight
-                                                : Text.AlignLeft
-                                            elide: Text.ElideRight
-                                        }
-                                        Text {
-                                            text: working
-                                                ? I18n.t(
-                                                    "working", "Working"
-                                                )
-                                                : I18n.t(
-                                                    "failed", "Failed"
-                                                )
-                                            color: working
-                                                ? Theme.success : Theme.danger
-                                            font.pixelSize: 9
-                                            horizontalAlignment: I18n.rtl
-                                                ? Text.AlignRight
-                                                : Text.AlignLeft
+                                            Layout.minimumWidth: 0
+                                            text: I18n.directionalText(I18n.smartResult(status))
+                                            textFormat: Text.PlainText
+                                            wrapMode: Text.Wrap
+                                            color: working ? Theme.success : Theme.danger
+                                            font.pixelSize: 14
+                                            horizontalAlignment: I18n.rtl ? Text.AlignRight : Text.AlignLeft
                                         }
                                     }
-                                    Rectangle {
-                                        visible: recommended
-                                        implicitWidth:
-                                            recommendationText.implicitWidth
-                                                + 16
-                                        implicitHeight: 26
-                                        radius: 8
-                                        color: Theme.successSoft
-                                        Text {
-                                            id: recommendationText
-                                            anchors.centerIn: parent
-                                            text: I18n.t(
-                                                "recommended",
-                                                "Recommended"
-                                            )
-                                            color: Theme.success
-                                            font.pixelSize: 8
-                                            font.weight: Font.Bold
-                                        }
-                                    }
-                                    ColumnLayout {
-                                        spacing: 1
-                                        Text {
-                                            text: I18n.t(
-                                                "ping", "Ping"
-                                            )
-                                            color: Theme.textFaint
-                                            font.pixelSize: 8
-                                        }
-                                        LiveValue {
-                                            value: latency
-                                            textColor: working
-                                                ? Theme.secondary
-                                                : Theme.textFaint
-                                            pixelSize: 11
-                                        }
-                                    }
-                                    ColumnLayout {
-                                        spacing: 1
-                                        Text {
-                                            text: I18n.t(
-                                                "loss", "Loss"
-                                            )
-                                            color: Theme.textFaint
-                                            font.pixelSize: 8
-                                        }
-                                        LiveValue {
-                                            value: loss
-                                            textColor: working
-                                                ? Theme.warning
-                                                : Theme.textFaint
-                                            pixelSize: 11
+
+                                    Repeater {
+                                        model: [I18n.warpOutput(latency), I18n.technical(loss)]
+                                        ColumnLayout {
+                                            required property int index
+                                            required property string modelData
+                                            Layout.preferredWidth: resultsPanel.compactRows
+                                                ? resultsPanel.compactMetricWidth : index === 0
+                                                ? resultsPanel.timeWidth : resultsPanel.failureWidth
+                                            Layout.minimumWidth: Layout.preferredWidth
+                                            Layout.maximumWidth: Layout.preferredWidth
+                                            spacing: 2
+                                            Text {
+                                                visible: resultsPanel.compactRows
+                                                Layout.fillWidth: true
+                                                text: resultsPanel.metricLabels[index]
+                                                horizontalAlignment: Text.AlignHCenter
+                                                wrapMode: Text.Wrap
+                                                color: Theme.textMuted
+                                                font.pixelSize: 14
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: I18n.directionalText(modelData)
+                                                horizontalAlignment: Text.AlignHCenter
+                                                wrapMode: Text.Wrap
+                                                color: Theme.text
+                                                font.pixelSize: 14
+                                                font.weight: Font.DemiBold
+                                            }
                                         }
                                     }
                                     AppButton {
-                                        implicitHeight: 36
-                                        text: I18n.t(
-                                            "use_profile", "Use"
-                                        )
+                                        Layout.preferredWidth: resultsPanel.actionWidth
+                                        Layout.minimumWidth: Layout.preferredWidth
+                                        Layout.maximumWidth: Layout.preferredWidth
+                                        implicitHeight: 44
+                                        font.pixelSize: 14
+                                        text: I18n.t("use_profile", "Use")
                                         primary: recommended
-                                        enabled: working
-                                            && !AppController.busy
-                                            && !AppController.autoSelecting
-                                        onClicked:
-                                            AppController.applySmartResult(
-                                                index
-                                            )
+                                        enabled: working && !AppController.busy && !AppController.autoSelecting
+                                        Accessible.name: text + ": " + resultItem.profile
+                                        onClicked: AppController.applySmartResult(resultItem.index)
                                     }
                                 }
+                            }
                             }
                         }
                     }

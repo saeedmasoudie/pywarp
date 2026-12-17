@@ -37,9 +37,8 @@ AbstractButton {
         text: root.text
         font: root.font
         color: root.enabled
-            ? (root.primary || root.danger
-                ? "white"
-                : Theme.text)
+            ? (root.primary ? Theme.onAccent
+                : root.danger ? (Theme.warp ? Theme.onAccent : "white") : Theme.text)
             : Theme.textMuted
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter

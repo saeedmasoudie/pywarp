@@ -17,6 +17,7 @@ from PySide6.QtCore import (
     Property,
     QProcess,
     QSettings,
+    QStandardPaths,
     QTimer,
     QObject,
     Signal,
@@ -41,8 +42,13 @@ MODE_VALUES = (
 DNS_VALUES = ("off", "malware", "full")
 PROTOCOL_VALUES = ("WireGuard", "MASQUE")
 MASQUE_VALUES = ("auto", "h3-only", "h2-only", "h3-with-h2-fallback")
-CURRENT_VERSION = "2.0.2"
+CURRENT_VERSION = "2.0.3"
 CREATE_NO_WINDOW = 0x08000000
+WARP_RELEASES_URL = (
+    "https://developers.cloudflare.com/cloudflare-one/team-and-resources/"
+    "devices/cloudflare-one-client/download/"
+)
+WARP_RELEASE_PLATFORMS = {"Windows": "Windows", "Darwin": "macOS", "Linux": "Linux"}
 DEFAULT_EXCLUDED_NETWORKS = frozenset(
     ipaddress.ip_network(value) for value in (
         "10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16",
@@ -67,6 +73,7 @@ class AppController(QObject):
     autoSelectionChanged = Signal()
     accountChanged = Signal()
     updateStateChanged = Signal()
+    diagnosticsChanged = Signal()
     navigationRequested = Signal(int)
     focusRequested = Signal(str)
     tourRequested = Signal()
@@ -78,6 +85,7 @@ class AppController(QObject):
         super().__init__(parent)
         self._settings = QSettings("PyWarp", "App")
         self._runner = CommandRunner(self)
+        self._smart_runner = CommandRunner(self)
         self._log_path = log_path
 
         self._status = "Disconnected"
@@ -85,6 +93,8 @@ class AppController(QObject):
         self._reason_title = "Ready when you are"
         self._reason_code = ""
         self._status_buffer = ""
+        self._status_resync = False
+        self._status_stream_failure = ""
         self._last_status_update = 0.0
         self._busy = False
         self._connection_generation = 0
@@ -137,6 +147,7 @@ class AppController(QObject):
             self._settings.value("dns_log_enabled", False)
         )
         self._auto_selecting = False
+        self._auto_run_id = 0
         self._auto_progress = 0
         self._auto_message = ""
         self._auto_profile = ""
@@ -149,7 +160,9 @@ class AppController(QObject):
         self._auto_verify_deadline = 0.0
         self._auto_disconnect_deadline = 0.0
         self._auto_disconnect_stable_since = 0.0
-        self._auto_full_test = False
+        self._auto_full_test = self._as_bool(
+            self._settings.value("smart_results_full_test", True)
+        )
         self._auto_results: list[dict] = []
         saved_smart_results = self._load_json_setting(
             "smart_test_results", []
@@ -229,6 +242,22 @@ class AppController(QObject):
         self._last_stats_at: float | None = None
         self._latency_history: list[float] = []
         self._stats_pending = False
+        self._tunnel_stats_epoch = 0
+        self._tunnel_details: list[dict] = []
+        self._tunnel_interface_details: list[dict] = []
+        self._tunnel_interface_pending = False
+        self._tunnel_interface_checked_at = 0.0
+        self._diagnostic_export_pending = False
+        self._diagnostic_archive = ""
+        self._diagnostic_message = ""
+        self._virtual_networks = ""
+        self._virtual_networks_account: tuple[str, str] | None = None
+        self._virtual_networks_pending = False
+        self._vnet_supported = False
+        self._acceleration_supported = False
+        self._acceleration_status = ""
+        self._acceleration_account: tuple[str, str] | None = None
+        self._acceleration_pending = False
         self._ip_pending = False
         self._last_updated = "Waiting for data"
 
@@ -452,23 +481,42 @@ class AppController(QObject):
     def _start_status_stream(self) -> None:
         executable = find_warp_cli()
         if not executable:
-            self._reason = "warp-cli was not found"
-            self._status = "Unavailable"
-            self.stateChanged.emit()
+            self._set_cli_unavailable(
+                "Client not installed",
+                "warp-cli was not found. Install Cloudflare WARP and try again.",
+            )
             return
         if self._status_process.state() != QProcess.NotRunning:
             return
         self._status_buffer = ""
+        self._status_stream_failure = ""
         self._status_process.setProgram(executable)
         self._status_process.setArguments(["-l", "-j", "status"])
         self._status_process.start()
 
+    def _set_cli_unavailable(self, title: str, detail: str) -> None:
+        if self.connected:
+            self._reset_live_stats()
+        self._status = "Unavailable"
+        self._reason_code = ""
+        self._connect_intent_deadline = 0.0
+        self._reason_title, self._reason = title, detail
+        self.stateChanged.emit()
+
     def _restart_status_stream(self, *_args) -> None:
         self._consume_status_lines(flush=True)
+        if not self._status_resync:
+            title = self._service_failure_title(self._status_stream_failure)
+            self._set_cli_unavailable(title, "PyWarp is retrying the status connection.")
+        self._status_resync = False
         QTimer.singleShot(3_000, self._start_status_stream)
 
-    def _status_process_error(self, _error) -> None:
-        if self._status_process.state() == QProcess.NotRunning:
+    def _status_process_error(self, error) -> None:
+        if error == QProcess.FailedToStart:
+            self._set_cli_unavailable(
+                "Could not start warp-cli",
+                "Check the Cloudflare WARP installation and permissions.",
+            )
             QTimer.singleShot(3_000, self._start_status_stream)
 
     def _check_status_stream(self) -> None:
@@ -483,22 +531,52 @@ class AppController(QObject):
         )
         self._consume_status_lines()
 
-    def _consume_status_lines(self, flush: bool = False) -> None:
-        lines = self._status_buffer.splitlines(keepends=True)
-        self._status_buffer = ""
-        for chunk in lines:
-            complete = chunk.endswith(("\n", "\r"))
-            line = chunk.strip()
-            if not line:
-                continue
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                if not complete and not flush:
-                    self._status_buffer = line + self._status_buffer
-                continue
+    @staticmethod
+    def _service_failure_title(message: str) -> str:
+        message = message.lower()
+        if "service is not running" in message or "daemon is not running" in message:
+            return "WARP service is not running"
+        if "timed out" in message or "timeout" in message or "not responding" in message:
+            return "WARP service is not responding"
+        return "WARP service connection lost"
 
+    @staticmethod
+    def _status_records(buffer: str, flush: bool = False) -> tuple[list, str]:
+        records = []
+        decoder = json.JSONDecoder()
+        while buffer := buffer.lstrip():
+            if buffer.startswith("{"):
+                try:
+                    record, end = decoder.raw_decode(buffer)
+                except json.JSONDecodeError:
+                    if not flush and len(buffer) < 1_048_576:
+                        break
+                    buffer = ""
+                    break
+                records.append(record)
+                buffer = buffer[end:]
+            else:
+                line, separator, remaining = buffer.partition("\n")
+                if not separator and not flush and len(buffer) < 1_048_576:
+                    break
+                records.append(line.strip())
+                buffer = remaining
+        return records, buffer
+
+    def _consume_status_lines(self, flush: bool = False) -> None:
+        records, self._status_buffer = self._status_records(self._status_buffer, flush)
+        for event in records:
+            if not isinstance(event, dict):
+                self._status_stream_failure = str(event)
+                continue
+            if "error" in event and "status" not in event:
+                self._status_stream_failure = str(event["error"])
+                if event.get("code") == "FailedToConnectToDaemon":
+                    if "os error 2" in self._status_stream_failure:
+                        self._status_stream_failure = "WARP service is not running"
+                continue
             if "status" in event:
+                self._status_stream_failure = ""
                 old_status = self._status
                 old_reason_code = self._reason_code
                 raw_status = str(event.get("status", "Unknown"))
@@ -566,11 +644,6 @@ class AppController(QObject):
                     self._reason_title, self._reason = self._friendly_reason(
                         self._reason_code, "", self._status
                     )
-                if self._status == "Disconnected":
-                    self._reason_code = ""
-                    self._reason_title, self._reason = self._friendly_reason(
-                        "", "", self._status
-                    )
                 self._last_status_update = time.monotonic()
                 self._last_updated = time.strftime("Updated %H:%M:%S")
                 if old_status != self._status and not self.connected:
@@ -630,10 +703,10 @@ class AppController(QObject):
     def _friendly_reason(
         code: str, value: str, status: str
     ) -> tuple[str, str]:
-        if status == "Disconnected":
+        if code.startswith("CaptivePortal"):
             return (
-                "Ready to connect",
-                "Your normal internet connection is active.",
+                "Network sign-in required",
+                "Sign in to this Wi-Fi network before reconnecting WARP.",
             )
         reasons = {
             "PerformingHappyEyeballs": (
@@ -746,6 +819,10 @@ class AppController(QObject):
         )
 
     def _reset_live_stats(self) -> None:
+        self._tunnel_stats_epoch += 1
+        self._tunnel_details = []
+        self._tunnel_interface_details = []
+        self._tunnel_interface_checked_at = 0.0
         self._sent = "0 B"
         self._received = "0 B"
         self._latency = "—"
@@ -962,6 +1039,10 @@ class AppController(QObject):
     def autoSelecting(self) -> bool:
         return self._auto_selecting
 
+    @Property(bool, notify=autoSelectionChanged)
+    def autoRestoring(self) -> bool:
+        return self._auto_restore_pending
+
     @Property(int, notify=autoSelectionChanged)
     def autoProgress(self) -> int:
         return self._auto_progress
@@ -1101,6 +1182,14 @@ class AppController(QObject):
     @Property(str, notify=statsChanged)
     def handshake(self) -> str:
         return self._handshake
+
+    @Property("QVariantList", notify=statsChanged)
+    def tunnelDetails(self) -> list[dict]:
+        cli_labels = {item["label"] for item in self._tunnel_details}
+        return self._tunnel_details + [
+            item for item in self._tunnel_interface_details
+            if item["label"] not in cli_labels
+        ]
 
     @Property(str, notify=statsChanged)
     def uploadRate(self) -> str:
@@ -1293,6 +1382,7 @@ class AppController(QObject):
         if self._status not in ("Connecting", "Disconnecting"):
             return
         if self._status_process.state() != QProcess.NotRunning:
+            self._status_resync = True
             self._status_process.kill()
         else:
             self._start_status_stream()
@@ -1590,6 +1680,7 @@ class AppController(QObject):
         on_error,
         should_continue=None,
         on_stopped=None,
+        runner=None,
     ) -> None:
         if should_continue is not None and not should_continue():
             if on_stopped:
@@ -1599,7 +1690,7 @@ class AppController(QObject):
             on_complete()
             return
         current, *remaining = commands
-        self._runner.run(
+        (runner or self._runner).run(
             current,
             on_success=lambda _: self._run_command_chain(
                 remaining,
@@ -1607,6 +1698,7 @@ class AppController(QObject):
                 on_error,
                 should_continue,
                 on_stopped,
+                runner,
             ),
             on_error=on_error,
         )
@@ -1625,9 +1717,9 @@ class AppController(QObject):
             )
             return
         self._auto_full_test = full_test
-        if full_test:
-            self._auto_results = []
-            self._smart_results.clear()
+        self._auto_results = []
+        self._save_setting("smart_results_full_test", full_test)
+        self._auto_run_id += 1
         self._auto_candidates = [
             ("MASQUE", "h3-with-h2-fallback", "warp"),
             ("MASQUE", "h3-only", "warp"),
@@ -1659,11 +1751,11 @@ class AppController(QObject):
         self._auto_selecting = True
         self._set_busy(True)
         self._auto_message = (
-            "Every profile will be measured for latency and packet loss."
+            "Every profile will be checked with HTTPS probes."
             if full_test
             else "The first verified working profile will be selected."
         )
-        self.autoSelectionChanged.emit()
+        self._publish_smart_results()
         self._try_auto_candidate()
 
     @Slot()
@@ -1679,8 +1771,8 @@ class AppController(QObject):
         if not self._auto_selecting:
             return
         self._auto_selecting = False
-        self._auto_message = "Selection cancelled."
-        self.autoSelectionChanged.emit()
+        self._auto_profile = "Test stopped"
+        self._auto_message = "Test stopped. Completed attempts are saved."
         self._restore_auto_original()
 
     def _disconnect_after_auto_cancel(self) -> None:
@@ -1708,7 +1800,7 @@ class AppController(QObject):
             f"{protocol} · {transport} · {mode.upper()}"
         )
         self.autoSelectionChanged.emit()
-        self._runner.run(
+        self._smart_runner.run(
             ["disconnect"],
             on_success=lambda _: self._begin_auto_disconnect_wait(),
             on_error=self._smart_candidate_failed,
@@ -1744,7 +1836,16 @@ class AppController(QObject):
                 "The previous route did not disconnect cleanly."
             )
             return
-        QTimer.singleShot(250, self._wait_for_auto_disconnect)
+        self._schedule_smart_step(250, self._wait_for_auto_disconnect)
+
+    def _schedule_smart_step(self, delay: int, callback) -> None:
+        run_id = self._auto_run_id
+
+        def step() -> None:
+            if self._auto_selecting and run_id == self._auto_run_id:
+                callback()
+
+        QTimer.singleShot(delay, step)
 
     def _configure_auto_candidate(self) -> None:
         if not self._auto_selecting:
@@ -1762,18 +1863,16 @@ class AppController(QObject):
         ]
         if masque:
             commands.append(["tunnel", "masque-options", "set", masque])
-        commands.extend(
-            [
-                ["tunnel", "endpoint", "reset"],
-                ["connect"],
-            ]
-        )
+        if self._auto_original and self._auto_original[3]:
+            commands.append(["tunnel", "endpoint", "reset"])
+        commands.append(["connect"])
         self._run_command_chain(
             commands,
             on_complete=self._begin_auto_verification,
             on_error=self._smart_candidate_failed,
             should_continue=lambda: self._auto_selecting,
             on_stopped=self._disconnect_after_auto_cancel,
+            runner=self._smart_runner,
         )
 
     def _begin_auto_verification(self) -> None:
@@ -1789,10 +1888,12 @@ class AppController(QObject):
         if time.monotonic() >= self._auto_verify_deadline:
             self._smart_candidate_failed("Connection timed out.")
             return
-        QTimer.singleShot(600, self._poll_auto_connection)
+        self._schedule_smart_step(600, self._poll_auto_connection)
 
     def _verify_auto_candidate(self) -> None:
         full_test = self._auto_full_test
+        self._auto_message = "Checking internet access with HTTPS probes…"
+        self.autoSelectionChanged.emit()
 
         def verify() -> dict:
             attempts = 4 if full_test else 1
@@ -1810,19 +1911,19 @@ class AppController(QObject):
                     )
                 except requests.RequestException:
                     pass
-            if not samples:
-                raise RuntimeError("No verification request succeeded.")
             return {
-                "latency": round(sum(samples) / len(samples)),
+                "latency": round(sum(samples) / len(samples)) if samples else None,
                 "loss": round(
                     ((attempts - len(samples)) / attempts) * 100, 1
                 ),
             }
 
-        self._runner.run_task(
+        self._smart_runner.run_task(
             verify,
             on_success=self._smart_candidate_verified,
-            on_error=self._smart_candidate_failed,
+            on_error=lambda message: self._smart_candidate_failed(
+                message, stage="HTTPS probe"
+            ),
         )
 
     def _smart_result(
@@ -1863,7 +1964,7 @@ class AppController(QObject):
                 index == 0 and item.get("working")
             )
         self._auto_results = ordered
-        self._smart_results.replace(ordered)
+        self._smart_results.replace(list(ordered))
         self._save_setting(
             "smart_test_results",
             json.dumps(ordered, ensure_ascii=False),
@@ -1873,10 +1974,17 @@ class AppController(QObject):
     def _smart_candidate_verified(self, result: object) -> None:
         if not self._auto_selecting:
             return
-        if not self._auto_full_test:
-            self._finish_auto_selection_success()
-            return
         metrics = dict(result)
+        if not self.connected:
+            self._smart_candidate_failed(
+                "The tunnel dropped during verification.", stage="HTTPS probe"
+            )
+            return
+        if metrics["latency"] is None:
+            self._smart_candidate_failed(
+                "No request succeeded.", stage="HTTPS probe", loss=metrics["loss"]
+            )
+            return
         self._auto_results.append(
             self._smart_result(
                 True,
@@ -1886,28 +1994,39 @@ class AppController(QObject):
             )
         )
         self._publish_smart_results()
+        if not self._auto_full_test:
+            self._finish_auto_selection_success()
+            return
         self._advance_auto_candidate()
 
-    def _smart_candidate_failed(self, message: str) -> None:
+    def _smart_candidate_failed(
+        self, message: str, *, stage: str = "Connection setup",
+        loss: float | None = None,
+    ) -> None:
         if not self._auto_selecting:
             return
-        if self._auto_full_test:
-            self._auto_results.append(
-                self._smart_result(
-                    False,
-                    status=message.splitlines()[0] or "Failed",
-                )
+        detail = next((line.strip() for line in message.splitlines() if line.strip()), "Failed")
+        self._auto_results.append(
+            self._smart_result(
+                False,
+                loss=loss,
+                status=f"{stage}: {detail}",
             )
-            self._publish_smart_results()
+        )
+        self._publish_smart_results()
         self._advance_auto_candidate()
 
     def _advance_auto_candidate(self) -> None:
         if not self._auto_selecting:
             return
         self._auto_index += 1
+        self._auto_progress = self._auto_index * 100 // self._auto_test_total
+        if self._auto_index >= self._auto_test_total:
+            self._try_auto_candidate()
+            return
         self._auto_message = "Waiting before the next route test…"
         self.autoSelectionChanged.emit()
-        QTimer.singleShot(1_000, self._try_auto_candidate)
+        self._schedule_smart_step(1_000, self._try_auto_candidate)
 
     def _finish_auto_selection_success(self) -> None:
         if not self._auto_selecting:
@@ -1944,8 +2063,9 @@ class AppController(QObject):
         )
         self._auto_profile = "Full comparison complete"
         self._auto_message = (
-            f"{working} of {self._auto_test_total} profiles worked. "
-            "Choose any verified result below."
+            f"{working} of {self._auto_test_total} profiles worked."
+            + (" Choose any verified result below." if working
+               else " See the failed attempts below or run another test.")
         )
         self._auto_selecting = False
         self._publish_smart_results()
@@ -1962,6 +2082,7 @@ class AppController(QObject):
         if (
             self._auto_selecting
             or self._busy
+            or self._managed_account
             or not 0 <= index < len(self._auto_results)
         ):
             return
@@ -1982,9 +2103,9 @@ class AppController(QObject):
             commands.append(
                 ["tunnel", "masque-options", "set", masque]
             )
-        commands.extend(
-            [["tunnel", "endpoint", "reset"], ["connect"]]
-        )
+        if self._custom_endpoint:
+            commands.append(["tunnel", "endpoint", "reset"])
+        commands.append(["connect"])
         self._set_busy(True)
 
         def applied() -> None:
@@ -2018,8 +2139,9 @@ class AppController(QObject):
 
     def _finish_auto_selection_failed(self) -> None:
         self._auto_selecting = False
+        self._auto_progress = 100
         self._auto_profile = "No verified profile"
-        self._auto_message = "No working profile was found."
+        self._auto_message = "No working profile was found. See the failed attempts below."
         self.autoSelectionChanged.emit()
         self.toastRequested.emit(
             "error", "No connection profile passed the network test."
@@ -2027,15 +2149,19 @@ class AppController(QObject):
         self._restore_auto_original()
 
     def _restore_auto_original(self) -> None:
+        if self._shutdown_pending:
+            return
         original = self._auto_original
         if self._auto_restore_pending:
             return
         if not original:
             self._set_busy(False)
+            self.autoSelectionChanged.emit()
             return
         self._auto_restore_pending = True
+        self.autoSelectionChanged.emit()
 
-        self._runner.run_when_idle(
+        self._smart_runner.run_when_idle(
             lambda saved=original: self._run_auto_restore(saved)
         )
 
@@ -2050,32 +2176,44 @@ class AppController(QObject):
         ]
         if protocol == "MASQUE":
             commands.append(
-                [
-                    "tunnel",
-                    "masque-options",
-                    "set",
-                    "h3-with-h2-fallback" if masque == "auto" else masque,
-                ]
+                ["tunnel", "masque-options", "reset"] if masque == "auto"
+                else ["tunnel", "masque-options", "set", masque]
             )
-        commands.append(
-            ["tunnel", "endpoint", "set", endpoint]
-            if endpoint
-            else ["tunnel", "endpoint", "reset"]
-        )
+        if endpoint:
+            commands.append(["tunnel", "endpoint", "set", endpoint])
         if was_connected:
             commands.append(["connect"])
 
+        failures = []
+
         def restored() -> None:
+            if not failures:
+                self._protocol = protocol
+                self._mode = mode
+                self._masque_option = masque
+                self._custom_endpoint = endpoint
+            else:
+                self._auto_message += " Some previous settings could not be restored."
+                self.toastRequested.emit("error", f"Could not restore WARP: {failures[0]}")
             self._auto_restore_pending = False
             self._auto_original = None
             self._set_busy(False)
             self.settingsChanged.emit()
+            self.autoSelectionChanged.emit()
 
-        self._run_command_chain(
-            commands,
-            on_complete=restored,
-            on_error=lambda _: restored(),
-        )
+        def restore_next() -> None:
+            if not commands or self._shutdown_pending:
+                restored()
+                return
+            self._smart_runner.run(
+                commands.pop(0), on_success=lambda _: restore_next(), on_error=failed,
+            )
+
+        def failed(message: str) -> None:
+            failures.append(message.strip().split("\n", 1)[0] or "Unknown error")
+            restore_next()
+
+        restore_next()
 
     @Slot()
     def refreshExclusions(self) -> None:
@@ -2171,17 +2309,91 @@ class AppController(QObject):
             success_message=f"DNS logging {command}d.",
         )
 
+    @staticmethod
+    def _reported_tunnel_details(data: dict) -> list[dict]:
+        details = []
+        mtu = data.get("path_mtu")
+        if type(mtu) is int and 0 < mtu <= 65535:
+            details.append({"label": "Measured path MTU", "value": f"{mtu} bytes"})
+        for family, key in ((4, "tunnel_ipv4"), (6, "tunnel_ipv6")):
+            value = data.get(key)
+            if not isinstance(value, str):
+                continue
+            try:
+                address = ipaddress.ip_interface(value).ip
+            except ValueError:
+                continue
+            if address.version == family and not address.is_unspecified:
+                details.append({"label": f"Tunnel IPv{family}", "value": str(address)})
+        return details
+
+    @staticmethod
+    def _linux_tunnel_details(interfaces: list) -> list[dict]:
+        interface = next(
+            (item for item in interfaces if item.get("ifname") == "CloudflareWARP"),
+            {},
+        )
+        addresses = {}
+        for entry in interface.get("addr_info", []):
+            key = {"inet": "tunnel_ipv4", "inet6": "tunnel_ipv6"}.get(entry.get("family"))
+            if key and entry.get("scope") == "global":
+                addresses.setdefault(key, entry.get("local"))
+        details = AppController._reported_tunnel_details(addresses)
+        mtu = interface.get("mtu")
+        if type(mtu) is int and 0 < mtu <= 65535:
+            details.append({"label": "Tunnel interface MTU", "value": f"{mtu} bytes"})
+        return details
+
+    def _refresh_tunnel_interface(self) -> None:
+        if (
+            self._platform_name != "Linux" or self._tunnel_interface_pending
+            or time.monotonic() - self._tunnel_interface_checked_at < 10
+        ):
+            return
+        self._tunnel_interface_checked_at = time.monotonic()
+        self._tunnel_interface_pending = True
+        epoch = self._tunnel_stats_epoch
+
+        def read() -> list[dict]:
+            try:
+                interface = subprocess.run(
+                    ["ip", "-j", "address", "show", "dev", "CloudflareWARP"],
+                    capture_output=True, text=True, timeout=3, check=True,
+                )
+                return self._linux_tunnel_details(json.loads(interface.stdout))
+            except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+                return []
+
+        def apply(details: object) -> None:
+            if self.connected and epoch == self._tunnel_stats_epoch:
+                self._tunnel_interface_details = list(details)
+                self.statsChanged.emit()
+
+        def finished() -> None:
+            self._tunnel_interface_pending = False
+
+        self._runner.run_task(read, on_success=apply, on_finished=finished)
+
     @Slot()
     def refreshStats(self) -> None:
-        if not self.connected or self._stats_pending:
+        if not self.connected:
+            return
+        self._refresh_tunnel_interface()
+        if self._stats_pending:
             return
         self._stats_pending = True
+        epoch = self._tunnel_stats_epoch
 
         def parsed(result: CommandResult) -> None:
+            if not self.connected or epoch != self._tunnel_stats_epoch:
+                return
             try:
                 data = json.loads(result.stdout)
             except json.JSONDecodeError:
                 return
+            if not isinstance(data, dict):
+                return
+            self._tunnel_details = self._reported_tunnel_details(data)
             now = time.monotonic()
             self._protocol = self._normalize_protocol(
                 data.get("protocol"),
@@ -2400,6 +2612,10 @@ class AppController(QObject):
             tunnel_help = output["tunnel"].lower()
             debug_help = output["debug"].lower()
             self._accept_tos_flag = "--accept-tos" in root_help
+            self._vnet_supported = bool(re.search(r"^\s+vnet\s", root_help, re.M))
+            self._acceleration_supported = bool(
+                re.search(r"^\s+global-acceleration\s", root_help, re.M)
+            )
             if "organization" in registration_help:
                 self._team_enroll_style = "registration"
             elif "teams-enroll" in root_help:
@@ -2849,7 +3065,7 @@ class AppController(QObject):
 
     @Slot(str)
     def setTheme(self, theme: str) -> None:
-        if theme not in ("system", "dark", "light", "aurora"):
+        if theme not in ("system", "dark", "light", "aurora", "warp"):
             return
         self._theme = theme
         self._save_setting("theme", theme)
@@ -2873,7 +3089,9 @@ class AppController(QObject):
         if self._status in ("Connected", "Connecting"):
             self._status = "Disconnecting"
             self.stateChanged.emit()
-        self._runner.run_when_idle(self._disconnect_for_shutdown)
+        self._smart_runner.run_when_idle(
+            lambda: self._runner.run_when_idle(self._disconnect_for_shutdown)
+        )
 
     def _disconnect_for_shutdown(self) -> None:
         self._runner.run(
@@ -3091,11 +3309,169 @@ install -m 0644 "$1" /etc/yum.repos.d/cloudflare-warp.repo
 
     @Slot()
     def openWarpDownload(self) -> None:
-        QDesktopServices.openUrl(
-            QUrl(
-                "https://developers.cloudflare.com/cloudflare-one/"
-                "connections/connect-devices/warp/download-warp/"
+        section = WARP_RELEASE_PLATFORMS.get(self._platform_name, "").lower()
+        QDesktopServices.openUrl(QUrl(f"{WARP_RELEASES_URL}#{section}"))
+
+    @Property(bool, notify=diagnosticsChanged)
+    def diagnosticExportPending(self) -> bool:
+        return self._diagnostic_export_pending
+
+    @Property(str, notify=diagnosticsChanged)
+    def diagnosticMessage(self) -> str:
+        return self._diagnostic_message
+
+    @Property(bool, notify=diagnosticsChanged)
+    def diagnosticArchiveReady(self) -> bool:
+        return bool(self._diagnostic_archive)
+
+    @Slot()
+    def exportWarpDiagnostics(self) -> None:
+        if self._diagnostic_export_pending:
+            return
+        executable = shutil.which("warp-diag")
+        if not executable and (cli := find_warp_cli()):
+            name = "warp-diag.exe" if self._platform_name == "Windows" else "warp-diag"
+            candidate = Path(cli).with_name(name)
+            if candidate.is_file():
+                executable = str(candidate.resolve())
+        self._diagnostic_archive = ""
+        if not executable:
+            self._diagnostic_message = "warp-diag was not found in your WARP installation."
+            self.diagnosticsChanged.emit()
+            return
+
+        desktop = Path(QStandardPaths.writableLocation(QStandardPaths.DesktopLocation))
+        system = self._platform_name
+        self._diagnostic_export_pending = True
+        self._diagnostic_message = "Collecting diagnostics…"
+        self.diagnosticsChanged.emit()
+
+        def export() -> str:
+            destination = desktop
+            if system == "Linux":
+                parent = Path.home() / "PyWarp Diagnostics"
+                parent.mkdir(mode=0o700, exist_ok=True)
+                destination = Path(tempfile.mkdtemp(prefix="warp-", dir=parent))
+            before = set(destination.glob("warp-debugging-info-*.zip"))
+            if not destination.is_dir():
+                raise RuntimeError("Could not find a local directory for the WARP archive.")
+            result = subprocess.run(
+                [executable], cwd=destination, capture_output=True, text=True,
+                errors="replace", timeout=180, check=False,
+                creationflags=CREATE_NO_WINDOW if system == "Windows" else 0,
             )
+            if result.returncode:
+                raise RuntimeError(
+                    f"warp-diag exited with code {result.returncode}. Check the WARP installation and try again."
+                )
+            after = set(destination.glob("warp-debugging-info-*.zip")) - before
+            if len(after) != 1:
+                raise RuntimeError(
+                    f"Could not identify the new archive. Check {destination} for the zip."
+                )
+            return str(after.pop())
+
+        def completed(path: object) -> None:
+            self._diagnostic_archive = str(path)
+            self._diagnostic_message = f"Saved locally: {path}"
+
+        def failed(message: str) -> None:
+            self._diagnostic_message = message.splitlines()[0] if message else "Export failed."
+
+        def finished() -> None:
+            self._diagnostic_export_pending = False
+            self.diagnosticsChanged.emit()
+
+        self._runner.run_task(export, on_success=completed, on_error=failed,
+                              on_finished=finished)
+
+    @Slot()
+    def openWarpDiagnosticFolder(self) -> None:
+        if self._diagnostic_archive:
+            QDesktopServices.openUrl(
+                QUrl.fromLocalFile(str(Path(self._diagnostic_archive).parent))
+            )
+
+    @Property(str, notify=diagnosticsChanged)
+    def virtualNetworks(self) -> str:
+        if self._virtual_networks_account == (self._organization, self._device_id):
+            return self._virtual_networks
+        return ""
+
+    @Property(bool, notify=diagnosticsChanged)
+    def virtualNetworksPending(self) -> bool:
+        return self._virtual_networks_pending
+
+    @Property(bool, notify=accountChanged)
+    def virtualNetworksAvailable(self) -> bool:
+        return self._managed_account and self._vnet_supported
+
+    @Slot()
+    def refreshVirtualNetworks(self) -> None:
+        if not self.virtualNetworksAvailable or self._virtual_networks_pending:
+            return
+        account = self._organization, self._device_id
+        self._virtual_networks_pending = True
+        self._virtual_networks = ""
+        self._virtual_networks_account = account
+        self.diagnosticsChanged.emit()
+
+        def publish(text: str) -> None:
+            if self._managed_account and account == (self._organization, self._device_id):
+                self._virtual_networks = text
+
+        def finished() -> None:
+            self._virtual_networks_pending = False
+            self.diagnosticsChanged.emit()
+
+        self._run(
+            ["--no-paginate", "vnet"], busy=False, report_errors=False,
+            on_finished=finished,
+            success=lambda result: publish(result.stdout.strip() or "No networks reported."),
+            error=lambda _: publish(
+                "Virtual networks are unavailable for this client or device policy."
+            ),
+        )
+
+    @Property(bool, notify=accountChanged)
+    def accelerationAvailable(self) -> bool:
+        return self._managed_account and self._acceleration_supported
+
+    @Property(bool, notify=diagnosticsChanged)
+    def accelerationPending(self) -> bool:
+        return self._acceleration_pending
+
+    @Property(str, notify=diagnosticsChanged)
+    def accelerationStatus(self) -> str:
+        if self._acceleration_account == (self._organization, self._device_id):
+            return self._acceleration_status
+        return ""
+
+    @Slot()
+    def refreshAccelerationStatus(self) -> None:
+        if not self.accelerationAvailable or self._acceleration_pending:
+            return
+        account = self._organization, self._device_id
+        self._acceleration_account = account
+        self._acceleration_pending = True
+        self._acceleration_status = ""
+        self.diagnosticsChanged.emit()
+
+        def publish(text: str) -> None:
+            if self.accelerationAvailable and account == (self._organization, self._device_id):
+                self._acceleration_status = text
+
+        def finished() -> None:
+            self._acceleration_pending = False
+            self.diagnosticsChanged.emit()
+
+        self._run(
+            ["--no-paginate", "global-acceleration", "status"], busy=False,
+            report_errors=False, on_finished=finished,
+            success=lambda result: publish(result.stdout.strip() or "No status reported."),
+            error=lambda _: publish(
+                "Global Acceleration status is unavailable for this client or device policy."
+            ),
         )
 
     @Slot()
@@ -3178,19 +3554,16 @@ install -m 0644 "$1" /etc/yum.repos.d/cloudflare-warp.repo
         return tuple(int(number) for number in numbers[:4])
 
     @staticmethod
-    def _linux_codename() -> str:
-        try:
-            text = Path("/etc/os-release").read_text(
-                encoding="utf-8", errors="ignore"
-            )
-            match = re.search(
-                r"^VERSION_CODENAME=(.+)$", text, re.MULTILINE
-            )
-            if match:
-                return match.group(1).strip().strip('"')
-        except OSError:
-            pass
-        return "jammy"
+    def _stable_warp_version(markdown: str, system: str) -> str:
+        name = WARP_RELEASE_PLATFORMS.get(system)
+        if not name:
+            return ""
+        match = re.search(
+            rf"^\*\*Version:\*\*\s+{re.escape(name)}\s+(\d+(?:\.\d+){{2,3}})\b",
+            markdown,
+            re.MULTILINE,
+        )
+        return match[1] if match else ""
 
     def _fetch_update_metadata(self) -> dict:
         headers = {
@@ -3209,30 +3582,17 @@ install -m 0644 "$1" /etc/yum.repos.d/cloudflare-warp.repo
             list(release.get("assets", []))
         )
 
-        architecture = {
-            "x86_64": "amd64",
-            "AMD64": "amd64",
-            "aarch64": "arm64",
-            "arm64": "arm64",
-        }.get(platform.machine(), "amd64")
-        codename = self._linux_codename()
-        package_url = (
-            "https://pkg.cloudflareclient.com/dists/"
-            f"{codename}/main/binary-{architecture}/Packages"
-        )
-        package_response = requests.get(package_url, timeout=12)
-        if package_response.status_code == 404:
-            package_response = requests.get(
-                "https://pkg.cloudflareclient.com/dists/"
-                "jammy/main/binary-amd64/Packages",
-                timeout=12,
-            )
-        package_response.raise_for_status()
-        version_match = re.search(
-            r"^Version:\s*(\S+)",
-            package_response.text,
-            re.MULTILINE,
-        )
+        warp_version = ""
+        warp_error = ""
+        if self._platform_name in WARP_RELEASE_PLATFORMS:
+            try:
+                stable = requests.get(WARP_RELEASES_URL + "index.md", timeout=12)
+                stable.raise_for_status()
+                warp_version = self._stable_warp_version(stable.text, self._platform_name)
+                if not warp_version:
+                    warp_error = "Could not read Cloudflare's stable release for this OS."
+            except requests.RequestException:
+                warp_error = "Could not reach Cloudflare's stable releases."
 
         installed = ""
         executable = find_warp_cli()
@@ -3266,7 +3626,8 @@ install -m 0644 "$1" /etc/yum.repos.d/cloudflare-warp.repo
                     "https://github.com/saeedmasoudie/pywarp/releases",
                 )
             ),
-            "warp_version": version_match.group(1) if version_match else "",
+            "warp_version": warp_version,
+            "warp_error": warp_error,
             "installed_warp": installed,
             "asset_name": selected_asset.get("name", ""),
             "asset_url": selected_asset.get("browser_download_url", ""),
@@ -3311,6 +3672,7 @@ install -m 0644 "$1" /etc/yum.repos.d/cloudflare-warp.repo
             previous_warp_version = self._latest_warp_version
             self._latest_pywarp_version = data.get("pywarp_version", "")
             self._latest_warp_version = data.get("warp_version", "")
+            self._update_error = data.get("warp_error", "")
             self._installed_warp_version = data.get("installed_warp", "")
             self._pywarp_release_url = data.get(
                 "pywarp_url", self._pywarp_release_url

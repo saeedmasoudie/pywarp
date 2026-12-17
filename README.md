@@ -22,14 +22,21 @@ Choose the package that matches your operating system:
 - Live WARP status, connection controls, traffic, handshake, and route quality
 - WARP, WARP + DoH, WARP + DoT, DNS-only, proxy, and tunnel-only modes
 - WireGuard and MASQUE controls with capability detection
-- Quick Smart Route testing for the first working connection
-- Full Smart Route comparison with persisted latency and packet-loss results
+- Smart Route: Quick Test stops at the first verified profile; Full Comparison
+  tests all eight. Both save successful and failed attempts in a results table
+  with failure reasons, HTTPS request times, and probe failure rates.
 - Custom endpoints and IP or hostname split-tunnel exclusions
-- Personal and supported Zero Trust registration management
+- Personal and supported Zero Trust registration management, plus read-only
+  virtual network and Global Acceleration status for supported organizations
 - Difficult-network compatibility controls
 - Structured activity, optional DNS events, Tiny Mode, and system tray support
-- English, Persian, Russian, and Simplified Chinese interface translations
-
+- Dark, Light, Aurora, and orange-accented WARP Theme in **Settings → Appearance**
+- Connection status, available tunnel addresses and MTU, and local ZIP export
+  in **Settings → WARP diagnostics**. Export requires `warp-diag`; PyWarp does
+  not upload the ZIP.
+- Stable WARP update checks for Windows, macOS, and Linux
+- English, Persian, Russian, and Simplified Chinese, with right-to-left layout
+  for Persian
 
 ## Screenshots
 
@@ -85,7 +92,7 @@ main.py          Application entry point
 ## Release workflow
 
 The GitHub-executable workflow is stored at
-[`../.github/workflows/main.yml`](../.github/workflows/main.yml).
+[`.github/workflows/github-build.yml`](https://github.com/saeedmasoudie/pywarp/blob/main/.github/workflows/github-build.yml).
 
 Some project download tools omit `.github`, so this directory also contains the
 visible copy [`github-build.yml`](github-build.yml). The two files should remain
@@ -104,9 +111,9 @@ Preferences and cached Smart Route results use Qt's native `QSettings` backend.
 directory. Update installers are written to Downloads only after the user
 starts an update.
 
-PyWarp contacts Cloudflare for tunnel checks and package metadata, GitHub for
-update metadata and release downloads, and public IP/geolocation services to
-show the current route.
+PyWarp contacts Cloudflare for tunnel checks and stable WARP release metadata,
+GitHub for update metadata and release downloads, and public IP/geolocation
+services to show the current route.
 
 ## Security
 

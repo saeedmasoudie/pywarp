@@ -36,7 +36,7 @@ Item {
             x: root.checked
                 ? (I18n.rtl ? 3 : parent.width - width - 3)
                 : (I18n.rtl ? parent.width - width - 3 : 3)
-            color: root.checked ? "white" : Theme.textMuted
+            color: root.checked ? Theme.onAccent : Theme.textMuted
             Behavior on x {
                 NumberAnimation {
                     duration: 190

@@ -20,7 +20,7 @@ Item {
         Text {
             anchors.centerIn: parent
             text: "P"
-            color: "white"
+            color: Theme.onAccent
             font.pixelSize: parent.width * 0.48
             font.weight: Font.Bold
         }

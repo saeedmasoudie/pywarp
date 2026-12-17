@@ -27,6 +27,7 @@ ComboBox {
         x: I18n.rtl ? 12 : root.width - width - 12
         anchors.verticalCenter: parent.verticalCenter
         Canvas {
+            id: chevron
             anchors.fill: parent
             onPaint: {
                 const ctx = getContext("2d")
@@ -44,7 +45,7 @@ ComboBox {
             Connections {
                 target: Theme
                 function onTextMutedChanged() {
-                    parent.requestPaint()
+                    chevron.requestPaint()
                 }
             }
         }

@@ -15,6 +15,9 @@ Item {
     readonly property color stateColor: connected
         ? Theme.success
         : connecting || disconnecting ? Theme.warning : Theme.accent
+    readonly property color fillColor: Theme.dark ? Qt.darker(stateColor, 2) : stateColor
+    readonly property color foreground: Theme.dark ? "white"
+        : connected ? "#07140F" : Theme.onAccent
     opacity: enabled ? 1 : 0.5
     scale: pointer.pressed ? 0.97 : pointer.containsMouse ? 1.015 : 1
 
@@ -31,10 +34,10 @@ Item {
         radius: root.compact ? 13 : 16
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: root.stateColor }
+            GradientStop { position: 0; color: root.fillColor }
             GradientStop {
                 position: 1
-                color: Qt.lighter(root.stateColor, 1.16)
+                color: Qt.lighter(root.fillColor, 1.16)
             }
         }
         border.width: 1
@@ -54,7 +57,7 @@ Item {
                 width: root.compact ? 17 : 20
                 height: root.compact ? 17 : 20
                 name: root.connecting ? "stop" : "shield"
-                iconColor: root.connected ? "#07140F" : "white"
+                iconColor: root.foreground
                 strokeWidth: 2
             }
 
@@ -87,7 +90,7 @@ Item {
                         : root.connected
                             ? I18n.t("disconnect", "Disconnect")
                             : I18n.t("connect", "Quick connect")
-                color: root.connected ? "#07140F" : "white"
+                color: root.foreground
                 font.pixelSize: root.compact ? 9 : 10
                 font.weight: Font.Bold
             }
@@ -98,7 +101,7 @@ Item {
                     : root.connecting
                         ? I18n.t("tap_to_cancel", "Tap to cancel")
                         : I18n.t("use_current_route", "Use current route")
-                color: root.connected
+                color: Theme.dark ? root.foreground : root.connected
                     ? Qt.rgba(0.03, 0.08, 0.06, 0.7)
                     : Qt.rgba(1, 1, 1, 0.72)
                 font.pixelSize: 7

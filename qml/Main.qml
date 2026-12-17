@@ -643,7 +643,7 @@ ApplicationWindow {
         }
         function onToastRequested(kind, message) {
             toast.kind = kind
-            toastText.text = message
+            toastText.text = I18n.directionalText(I18n.warpOutput(message))
             toast.open()
             toastProgress.restart()
             toastTimer.restart()

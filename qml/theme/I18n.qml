@@ -915,6 +915,136 @@ QtObject {
         }
     })
 
+    // New WARP surfaces share the same live language switch as the main catalog.
+    readonly property var warpCatalog: ({
+        "WARP Theme": ["پوسته WARP", "Тема WARP", "WARP 主题"],
+        "WARP release notes": ["یادداشت‌های انتشار WARP", "Примечания к выпуску WARP", "WARP 发行说明"],
+        "WARP diagnostics": ["عیب‌یابی WARP", "Диагностика WARP", "WARP 诊断"],
+        "Collecting diagnostics…": ["در حال جمع‌آوری اطلاعات عیب‌یابی…", "Сбор диагностических данных…", "正在收集诊断信息…"],
+        "Hide": ["پنهان کردن", "Скрыть", "隐藏"],
+        "Details": ["جزئیات", "Подробнее", "详情"],
+        "Hide WARP diagnostics details": ["پنهان کردن جزئیات عیب‌یابی WARP", "Скрыть сведения о диагностике WARP", "隐藏 WARP 诊断详情"],
+        "Show WARP diagnostics details": ["نمایش جزئیات عیب‌یابی WARP", "Показать сведения о диагностике WARP", "显示 WARP 诊断详情"],
+        "No tunnel addresses or MTU reported.": ["نشانی تونل یا MTU گزارش نشده است.", "Нет данных об адресах туннеля или MTU.", "未报告隧道地址或 MTU。"],
+        "Export local ZIP": ["ذخیره فایل ZIP روی دستگاه", "Сохранить ZIP на устройстве", "导出本地 ZIP"],
+        "Open folder": ["باز کردن پوشه", "Открыть папку", "打开文件夹"],
+        "List virtual networks": ["نمایش شبکه‌های مجازی", "Список виртуальных сетей", "列出虚拟网络"],
+        "Review the ZIP for device and network details before sharing.": ["پیش از اشتراک‌گذاری، فایل ZIP را برای اطلاعات دستگاه و شبکه بررسی کنید.", "Перед отправкой проверьте, какие сведения об устройстве и сети есть в ZIP.", "分享前请检查 ZIP 中的设备和网络信息。"],
+        "Global Acceleration": ["شتاب‌دهی جهانی", "Глобальное ускорение", "全球加速"],
+        "Requires a Cloudflare Zero Trust organization. Not available for personal WARP.": ["به حساب سازمانی Cloudflare Zero Trust نیاز دارد و در WARP شخصی در دسترس نیست.", "Требуется организация Cloudflare Zero Trust. В личном WARP функция недоступна.", "需要 Cloudflare Zero Trust 组织，个人版 WARP 不支持此功能。"],
+        "The installed WARP CLI does not report support. Check for a WARP update.": ["رابط خط فرمان نصب‌شده پشتیبانی از این قابلیت را گزارش نمی‌کند. به‌روزرسانی WARP را بررسی کنید.", "Установленная версия WARP CLI не сообщает о поддержке. Проверьте обновления WARP.", "已安装的 WARP CLI 未报告对此功能的支持。请检查 WARP 更新。"],
+        "Your organization controls this feature. When enabled, WARP selects the endpoint automatically.": ["سازمان شما این قابلیت را مدیریت می‌کند. در صورت فعال بودن، WARP نقطه پایانی را خودکار انتخاب می‌کند.", "Функцией управляет ваша организация. Если она включена, WARP выбирает конечную точку автоматически.", "此功能由您的组织管理。启用后，WARP 会自动选择端点。"],
+        "Refresh": ["تازه‌سازی", "Обновить", "刷新"],
+        "Check status": ["بررسی وضعیت", "Проверить статус", "检查状态"],
+        "Check Global Acceleration status": ["بررسی وضعیت شتاب‌دهی جهانی", "Проверить статус глобального ускорения", "检查全球加速状态"],
+        "Measured path MTU": ["MTU اندازه‌گیری‌شده مسیر", "Измеренный MTU пути", "实测路径 MTU"],
+        "Tunnel interface MTU": ["MTU رابط تونل", "MTU интерфейса туннеля", "隧道接口 MTU"],
+        "Tunnel IPv4": ["نشانی IPv4 تونل", "IPv4 туннеля", "隧道 IPv4"],
+        "Tunnel IPv6": ["نشانی IPv6 تونل", "IPv6 туннеля", "隧道 IPv6"],
+        "%1 bytes": ["%1 بایت", "%1 байт", "%1 字节"],
+        "%1 ms": ["%1 میلی‌ثانیه", "%1 мс", "%1 毫秒"],
+        "Saved locally: %1": ["روی دستگاه ذخیره شد: %1", "Сохранено на устройстве: %1", "已保存到本地：%1"],
+        "Export failed.": ["ذخیره فایل ناموفق بود.", "Не удалось экспортировать данные.", "导出失败。"],
+        "warp-diag was not found in your WARP installation.": ["ابزار warp-diag در نصب WARP پیدا نشد.", "В установленном WARP не найден warp-diag.", "在当前 WARP 安装中找不到 warp-diag。"],
+        "Could not find a local directory for the WARP archive.": ["پوشه‌ای برای ذخیره فایل عیب‌یابی WARP پیدا نشد.", "Не удалось найти локальную папку для архива WARP.", "找不到用于保存 WARP 压缩包的本地文件夹。"],
+        "Could not identify the new archive. Check %1 for the zip.": ["فایل جدید پیدا نشد. برای یافتن فایل ZIP، %1 را بررسی کنید.", "Не удалось определить новый архив. Поищите ZIP в %1.", "无法识别新的压缩包。请在 %1 中查找 ZIP 文件。"],
+        "warp-diag exited with code %1. Check the WARP installation and try again.": ["ابزار warp-diag با کد %1 متوقف شد. نصب WARP را بررسی و دوباره تلاش کنید.", "warp-diag завершился с кодом %1. Проверьте установку WARP и повторите попытку.", "warp-diag 以代码 %1 退出。请检查 WARP 安装后重试。"],
+        "No networks reported.": ["شبکه‌ای گزارش نشد.", "Сети не найдены.", "未报告任何网络。"],
+        "Virtual networks are unavailable for this client or device policy.": ["شبکه‌های مجازی برای این کلاینت یا سیاست دستگاه در دسترس نیستند.", "Виртуальные сети недоступны для этого клиента или политики устройства.", "当前客户端或设备策略不支持虚拟网络。"],
+        "No status reported.": ["وضعیتی گزارش نشد.", "Статус не получен.", "未报告状态。"],
+        "Global Acceleration status is unavailable for this client or device policy.": ["وضعیت شتاب‌دهی جهانی برای این کلاینت یا سیاست دستگاه در دسترس نیست.", "Статус глобального ускорения недоступен для этого клиента или политики устройства.", "当前客户端或设备策略不提供全球加速状态。"],
+        "Could not read Cloudflare's stable release for this OS.": ["نسخه پایدار Cloudflare برای این سیستم‌عامل قابل خواندن نبود.", "Не удалось определить стабильную версию Cloudflare для этой ОС.", "无法读取此操作系统的 Cloudflare 稳定版信息。"],
+        "Could not reach Cloudflare's stable releases.": ["دسترسی به نسخه‌های پایدار Cloudflare ممکن نبود.", "Не удалось получить список стабильных выпусков Cloudflare.", "无法访问 Cloudflare 稳定版发行信息。"],
+        "Client not installed": ["کلاینت نصب نیست", "Клиент не установлен", "客户端未安装"],
+        "warp-cli was not found. Install Cloudflare WARP and try again.": ["ابزار warp-cli پیدا نشد. Cloudflare WARP را نصب و دوباره تلاش کنید.", "warp-cli не найден. Установите Cloudflare WARP и повторите попытку.", "找不到 warp-cli。请安装 Cloudflare WARP 后重试。"],
+        "WARP service connection lost": ["ارتباط با سرویس WARP قطع شد", "Связь со службой WARP потеряна", "与 WARP 服务的连接已断开"],
+        "WARP service is not running": ["سرویس WARP در حال اجرا نیست", "Служба WARP не запущена", "WARP 服务未运行"],
+        "WARP service is not responding": ["سرویس WARP پاسخ نمی‌دهد", "Служба WARP не отвечает", "WARP 服务无响应"],
+        "PyWarp is retrying the status connection.": ["PyWarp دوباره برای دریافت وضعیت تلاش می‌کند.", "PyWarp повторно подключается к службе для получения статуса.", "PyWarp 正在重新连接以获取状态。"],
+        "Could not start warp-cli": ["اجرای warp-cli ممکن نبود", "Не удалось запустить warp-cli", "无法启动 warp-cli"],
+        "Check the Cloudflare WARP installation and permissions.": ["نصب و مجوزهای Cloudflare WARP را بررسی کنید.", "Проверьте установку и разрешения Cloudflare WARP.", "请检查 Cloudflare WARP 的安装和权限。"],
+        "Network sign-in required": ["ورود به شبکه لازم است", "Нужен вход в сеть", "需要登录网络"],
+        "Sign in to this Wi-Fi network before reconnecting WARP.": ["پیش از اتصال دوباره WARP، وارد این شبکه وای‌فای شوید.", "Войдите в эту сеть Wi-Fi перед повторным подключением WARP.", "重新连接 WARP 前，请先登录此 Wi-Fi 网络。"],
+        "Network quality is reduced": ["کیفیت شبکه کاهش یافته است", "Качество сети снизилось", "网络质量下降"],
+        "WARP is connected, but the route may be unstable.": ["WARP متصل است، اما مسیر ممکن است ناپایدار باشد.", "WARP подключён, но маршрут может быть нестабильным.", "WARP 已连接，但路由可能不稳定。"],
+        "Route verification failed": ["بررسی مسیر ناموفق بود", "Не удалось проверить маршрут", "路由验证失败"],
+        "The tunnel started but internet access could not be verified.": ["تونل راه‌اندازی شد، اما دسترسی به اینترنت تأیید نشد.", "Туннель запущен, но доступ в интернет не подтверждён.", "隧道已启动，但无法验证互联网访问。"],
+        "Restoring previous WARP setup…": ["در حال بازیابی تنظیمات قبلی WARP…", "Восстановление прежних настроек WARP…", "正在恢复之前的 WARP 设置…"],
+        "Quick test results": ["نتایج آزمایش سریع", "Результаты быстрой проверки", "快速测试结果"],
+        "Working profiles are sorted by fewer failed HTTPS probes, then shorter request time.": ["پروفایل‌های فعال ابتدا بر اساس آزمون‌های ناموفق کمتر و سپس زمان کوتاه‌تر درخواست HTTPS مرتب می‌شوند.", "Рабочие профили сортируются по меньшему числу неудачных проверок HTTPS, затем по времени запроса.", "可用配置先按 HTTPS 探测失败次数从少到多排序，再按请求耗时从短到长排序。"],
+        "HTTPS time": ["زمان درخواست HTTPS", "Время HTTPS", "HTTPS 耗时"],
+        "Probe failures": ["نرخ آزمون ناموفق", "Доля сбоев", "探测失败率"],
+        "Preparing full comparison": ["آماده‌سازی مقایسه کامل", "Подготовка полного сравнения", "正在准备完整比较"],
+        "Preparing quick test": ["آماده‌سازی آزمایش سریع", "Подготовка быстрой проверки", "正在准备快速测试"],
+        "Full comparison complete": ["مقایسه کامل پایان یافت", "Полное сравнение завершено", "完整比较已完成"],
+        "Test stopped": ["آزمایش متوقف شد", "Проверка остановлена", "测试已停止"],
+        "Test stopped. Completed attempts are saved.": ["آزمایش متوقف شد. تلاش‌های کامل‌شده ذخیره شدند.", "Проверка остановлена. Завершённые попытки сохранены.", "测试已停止。已保存完成的尝试。"],
+        "Every profile will be checked with HTTPS probes.": ["همه پروفایل‌ها با درخواست‌های HTTPS بررسی می‌شوند.", "Каждый профиль будет проверен запросами HTTPS.", "将通过 HTTPS 请求检查每个配置。"],
+        "The first verified working profile will be selected.": ["نخستین پروفایل تأییدشده انتخاب می‌شود.", "Будет выбран первый профиль, прошедший проверку.", "将选择第一个通过验证的配置。"],
+        "Disconnecting the previous route before testing %1": ["پیش از آزمایش %1، اتصال مسیر قبلی قطع می‌شود.", "Отключение предыдущего маршрута перед проверкой %1", "正在断开之前的路由，然后测试 %1"],
+        "Connecting %1": ["در حال اتصال به %1", "Подключение: %1", "正在连接 %1"],
+        "Checking internet access with HTTPS probes…": ["در حال بررسی دسترسی به اینترنت با درخواست‌های HTTPS…", "Проверка доступа в интернет запросами HTTPS…", "正在通过 HTTPS 探测检查互联网访问…"],
+        "Waiting before the next route test…": ["در انتظار آزمایش مسیر بعدی…", "Ожидание следующей проверки маршрута…", "正在等待下一次路由测试…"],
+        "No working profile was found. See the failed attempts below.": ["هیچ پروفایل فعالی پیدا نشد. تلاش‌های ناموفق را در پایین ببینید.", "Рабочих профилей нет. Список неудачных попыток приведён ниже.", "未找到可用配置。请查看下方的失败记录。"],
+        "%1 of %2 profiles worked.": ["%1 از %2 پروفایل فعال بود.", "Рабочих профилей: %1 из %2.", "%2 个配置中有 %1 个可用。"],
+        "Choose any verified result below.": ["یکی از نتایج تأییدشده زیر را انتخاب کنید.", "Выберите любой проверенный результат ниже.", "请从下方选择一个已验证的结果。"],
+        "See the failed attempts below or run another test.": ["تلاش‌های ناموفق را در پایین ببینید یا دوباره آزمایش کنید.", "Посмотрите неудачные попытки ниже или повторите проверку.", "请查看下方的失败记录或再次测试。"],
+        "Some previous settings could not be restored.": ["بازیابی برخی از تنظیمات قبلی ممکن نبود.", "Некоторые прежние настройки не удалось восстановить.", "无法恢复部分旧设置。"],
+        "Verified": ["تأیید شد", "Проверено", "已验证"],
+        "Connection setup": ["راه‌اندازی اتصال", "Установка соединения", "连接建立"],
+        "HTTPS probe": ["آزمون HTTPS", "Проверка HTTPS", "HTTPS 探测"],
+        "Connection timed out.": ["مهلت برقراری اتصال تمام شد.", "Истекло время ожидания подключения.", "连接超时。"],
+        "The previous route did not disconnect cleanly.": ["مسیر قبلی به‌درستی قطع نشد.", "Предыдущий маршрут не удалось корректно отключить.", "之前的路由未能正常断开。"],
+        "The tunnel dropped during verification.": ["اتصال تونل هنگام بررسی قطع شد.", "Туннель отключился во время проверки.", "隧道在验证过程中断开。"],
+        "No request succeeded.": ["هیچ درخواستی موفق نبود.", "Ни один запрос не прошёл.", "所有请求均未成功。"],
+        "Smart route is unavailable for organization-managed profiles.": ["مسیریابی هوشمند برای پروفایل‌های مدیریت‌شده سازمان در دسترس نیست.", "Умный маршрут недоступен для профилей, управляемых организацией.", "组织管理的配置不支持智能路由。"],
+        "First verified working profile selected.": ["نخستین پروفایل تأییدشده انتخاب شد.", "Выбран первый профиль, прошедший проверку.", "已选择第一个通过验证的配置。"],
+        "Full Smart Route comparison completed.": ["مقایسه کامل مسیرهای هوشمند پایان یافت.", "Полное сравнение умных маршрутов завершено.", "智能路由完整比较已完成。"],
+        "Full comparison finished without a working profile.": ["مقایسه کامل پایان یافت و هیچ پروفایل فعالی پیدا نشد.", "Полное сравнение завершено: рабочих профилей нет.", "完整比较已完成，但没有可用配置。"],
+        "No connection profile passed the network test.": ["هیچ پروفایل اتصالی در آزمایش شبکه موفق نبود.", "Ни один профиль подключения не прошёл проверку сети.", "没有连接配置通过网络测试。"],
+        "Could not restore WARP: %1": ["بازیابی WARP ممکن نبود: %1", "Не удалось восстановить настройки WARP: %1", "无法恢复 WARP：%1"],
+        "Applied %1.": ["%1 اعمال شد.", "Профиль %1 применён.", "已应用 %1。"]
+    })
+
+    function warp(value) {
+        const index = ["fa", "ru", "zh_CN"].indexOf(language)
+        const translations = warpCatalog[value]
+        return index >= 0 && Array.isArray(translations) ? translations[index] : value
+    }
+
+    function technical(value) {
+        return rtl && value ? String(value).split("\n")
+            .map(line => "\u2066" + line + "\u2069").join("\n") : value
+    }
+
+    function warpOutput(value) {
+        const translated = warp(value)
+        if (translated !== value || !value)
+            return translated
+        const patterns = [
+            [/^Saved locally: (.+)$/, "Saved locally: %1"],
+            [/^Could not identify the new archive\. Check (.+) for the zip\.$/, "Could not identify the new archive. Check %1 for the zip."],
+            [/^warp-diag exited with code (\d+)\. Check the WARP installation and try again\.$/, "warp-diag exited with code %1. Check the WARP installation and try again."],
+            [/^Could not restore WARP: (.+)$/, "Could not restore WARP: %1"],
+            [/^Applied ((?:MASQUE|WireGuard) · .+)\.$/, "Applied %1."],
+            [/^(\d+) bytes$/, "%1 bytes"],
+            [/^(\d+) ms$/, "%1 ms"]
+        ]
+        for (const pair of patterns) {
+            const match = value.match(pair[0])
+            if (match)
+                return warp(pair[1]).replace("%1", () => technical(match[1]))
+        }
+        return technical(value)
+    }
+
+    function smartResult(value) {
+        if (value === "Failed" || value === "Working")
+            return t(value.toLowerCase(), value)
+        const match = /^(Connection setup|HTTPS probe): (.+)$/.exec(value)
+        return match ? warp(match[1]) + ": " + warpOutput(match[2]) : warp(value)
+    }
+
     function t(key, fallback) {
         if (language === "en")
             return fallback || key
@@ -929,6 +1059,8 @@ QtObject {
     }
 
     function reasonTitle(code, statusValue, fallback) {
+        if (Array.isArray(warpCatalog[fallback]))
+            return warp(fallback)
         if (code === "Manual" && statusValue === "Disconnected")
             return t("reason_manual_title", fallback)
         if (code === "NoNetwork" || statusValue === "No Network")
@@ -949,6 +1081,8 @@ QtObject {
     }
 
     function reason(code, statusValue, fallback) {
+        if (Array.isArray(warpCatalog[fallback]))
+            return warp(fallback)
         if (code === "Manual" && statusValue === "Disconnected")
             return t("reason_manual", fallback)
         if (code === "NoNetwork" || statusValue === "No Network")
@@ -978,6 +1112,17 @@ QtObject {
                 "restore_if_failed",
                 "Settings are restored if no profile succeeds."
             )
+        const restoreWarning = " Some previous settings could not be restored."
+        if (value.endsWith(restoreWarning))
+            return autoMessage(value.slice(0, -restoreWarning.length)) + " " + warp(restoreWarning.trim())
+        const summary = /^(\d+) of (\d+) profiles worked\. (.+)$/.exec(value)
+        if (summary)
+            return warp("%1 of %2 profiles worked.").replace("%1", summary[1])
+                .replace("%2", summary[2]) + " " + warp(summary[3])
+        for (const prefix of ["Disconnecting the previous route before testing ", "Connecting "]) {
+            if (value.startsWith(prefix))
+                return warp(prefix + "%1").replace("%1", () => technical(value.slice(prefix.length)))
+        }
         if (value === "Preparing connection tests…")
             return t("preparing_tests", value)
         if (value === "Selection cancelled.")
@@ -990,9 +1135,9 @@ QtObject {
             )
         if (value.indexOf("Selected ") === 0)
             return t("selected_profile", value).replace(
-                "%1", value.substring(9)
+                "%1", () => technical(value.substring(9))
             )
-        return value
+        return warp(value)
     }
 
     function autoProfile(value) {
@@ -1000,7 +1145,7 @@ QtObject {
             return t("preparing_matrix", value)
         if (value === "No verified profile")
             return t("no_verified_profile", value)
-        return value
+        return warpOutput(value)
     }
 
     function activityCategory(value) {

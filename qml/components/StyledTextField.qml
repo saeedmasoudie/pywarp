@@ -10,7 +10,7 @@ TextField {
     color: Theme.text
     placeholderTextColor: Theme.textMuted
     selectionColor: Theme.accent
-    selectedTextColor: "white"
+    selectedTextColor: Theme.onAccent
     font.pixelSize: 13
     verticalAlignment: TextInput.AlignVCenter
 
