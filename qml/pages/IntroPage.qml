@@ -270,11 +270,15 @@ Rectangle {
         }
 
         GridLayout {
+            objectName: "guideFeatureGrid"
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: Math.min(parent.width, 610)
             visible: root.step === 2
-            columns: 3
+            columns: 2
+            uniformCellWidths: true
+            uniformCellHeights: true
             columnSpacing: 10
+            rowSpacing: 10
             layoutDirection: I18n.rtl
                 ? Qt.RightToLeft : Qt.LeftToRight
 
@@ -291,8 +295,8 @@ Rectangle {
                     {
                         "title": "WireGuard + MASQUE",
                         "detail": I18n.t(
-                            "smart_route_detail",
-                            "Choose manually, or use Smart route when a manual connection does not work"
+                            "choose_protocol",
+                            "Choose WireGuard or MASQUE for the encrypted tunnel."
                         ),
                         "color": Theme.secondary
                     },
@@ -305,40 +309,51 @@ Rectangle {
                             "Quality, traffic, DNS and application logs"
                         ),
                         "color": Theme.blue
+                    },
+                    {
+                        "title": I18n.warp("Advanced split tunnel"),
+                        "detail": I18n.warp("In Routing, send apps or domains through WARP or direct. Only apps using the proxy are affected."),
+                        "color": Theme.cloudflare
                     }
                 ]
                 Rectangle {
                     required property var modelData
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 126
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: 0
+                    Layout.minimumHeight: implicitHeight
+                    implicitHeight: featureContent.implicitHeight + 24
                     radius: Theme.radius
                     color: Theme.surface
                     border.color: Theme.border
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 14
+                    Column {
+                        id: featureContent
+                        x: 12
+                        y: 12
+                        width: Math.max(0, parent.width - 24)
                         spacing: 6
                         Rectangle {
                             width: 9
                             height: 9
                             radius: 5
                             color: modelData.color
+                            x: I18n.rtl ? parent.width - width : 0
                         }
                         Text {
-                            Layout.fillWidth: true
+                            width: parent.width
                             text: modelData.title
                             color: Theme.text
-                            font.pixelSize: 12
+                            font.pixelSize: 14
                             font.weight: Font.DemiBold
-                            wrapMode: Text.WordWrap
+                            wrapMode: Text.Wrap
                             horizontalAlignment: root.textAlignment
                         }
                         Text {
-                            Layout.fillWidth: true
+                            width: parent.width
                             text: modelData.detail
                             color: Theme.textMuted
-                            font.pixelSize: 9
-                            wrapMode: Text.WordWrap
+                            font.pixelSize: 14
+                            wrapMode: Text.Wrap
                             horizontalAlignment: root.textAlignment
                         }
                     }

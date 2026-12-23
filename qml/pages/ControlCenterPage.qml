@@ -58,6 +58,10 @@ Item {
             target = masqueTransportPanel
             scroller = connectionScroll
             content = connectionContent
+        } else if (kind === "split_tunnel") {
+            target = splitTunnelPanel
+            scroller = routingScroll
+            content = routingContent
         } else if (kind === "endpoint") {
             target = endpointPanel
             scroller = routingScroll
@@ -96,6 +100,8 @@ Item {
             target = tunnelEnginePanel
         else if (kind === "transport")
             target = masqueTransportPanel
+        else if (kind === "split_tunnel")
+            target = splitTunnelPanel.tourHeader
         else if (kind === "endpoint")
             target = endpointPanel
         else if (kind === "compatibility")
@@ -241,35 +247,61 @@ Item {
                                 id: proxyPort
                                 visible: root.selectedMode === "proxy"
                                 Layout.preferredWidth: 150
+                                Layout.minimumWidth: 64
                                 text: AppController.proxyPort
                                 placeholderText: I18n.t(
                                     "proxy_port", "Proxy port"
                                 )
                                 validator: IntValidator { bottom: 1; top: 65535 }
+                                Accessible.name: I18n.warp("WARP SOCKS5 upstream port")
                             }
                             Item { Layout.fillWidth: true }
                             Rectangle {
-                                visible: root.selectedMode === AppController.mode
+                                visible: root.selectedMode === "proxy" || root.selectedMode === AppController.mode
                                 implicitWidth: currentModeText.implicitWidth + 18
                                 implicitHeight: 30
                                 radius: 9
-                                color: Theme.surfaceRaised
+                                color: root.selectedMode === "proxy" && SplitProxy.phase === "running"
+                                    ? Theme.accentSoft : Theme.surfaceRaised
                                 border.color: Theme.border
+                                readonly property string splitStatus: SplitProxy.phase === "running"
+                                    ? I18n.warp("Split: On") : SplitProxy.canRetry
+                                        ? I18n.warp("Split: Error") : SplitProxy.enabled
+                                            ? I18n.warp("Split: Idle") : I18n.warp("Split: Off")
+                                readonly property string lanStatus: SplitProxy.lanActive
+                                    ? I18n.warp("LAN: On") : SplitProxy.lanConfigured
+                                        ? I18n.warp("LAN: Idle") : I18n.warp("LAN: Off")
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: currentModeText.text
+                                HoverHandler { id: proxyStatusHover }
+                                ToolTip.visible: root.selectedMode === "proxy" && proxyStatusHover.hovered
+                                ToolTip.delay: 400
+                                ToolTip.text: I18n.warp("WARP upstream: %1").arg(I18n.technical("127.0.0.1:" + AppController.proxyPort))
+                                    + (SplitProxy.phase === "running" ? "\n" + I18n.warp("Split tunnel listener: %1")
+                                        .arg(I18n.technical("127.0.0.1:" + SplitProxy.localPort)) : "")
+                                    + (SplitProxy.lanActive ? "\n" + I18n.warp("LAN listener: %1")
+                                        .arg(I18n.technical(SplitProxy.lanEndpoint)) : "")
                                 Text {
                                     id: currentModeText
                                     anchors.centerIn: parent
-                                    text: I18n.t(
+                                    text: root.selectedMode === "proxy" ? parent.splitStatus + " · " + parent.lanStatus : I18n.t(
                                         "current_mode", "Current mode"
                                     )
-                                    color: Theme.textFaint
-                                    font.pixelSize: 10
+                                    color: Theme.text
+                                    font.pixelSize: 12
                                 }
                             }
                             AppButton {
+                                readonly property bool portChanged: root.selectedMode === "proxy"
+                                    && proxyPort.acceptableInput
+                                    && Number(proxyPort.text) !== Number(AppController.proxyPort)
+                                readonly property bool hasChange: root.selectedMode !== AppController.mode || portChanged
                                 Layout.minimumWidth: implicitWidth
-                                text: I18n.t("apply_mode", "Apply mode")
-                                primary: root.selectedMode !== AppController.mode
-                                enabled: root.selectedMode !== AppController.mode
+                                text: portChanged && root.selectedMode === AppController.mode
+                                    ? I18n.warp("Save port") : I18n.t("apply_mode", "Apply mode")
+                                primary: hasChange
+                                enabled: hasChange
+                                    && (root.selectedMode !== "proxy" || (proxyPort.acceptableInput && !proxyConflict.text))
                                     && !AppController.busy
                                     && (!AppController.managedAccount
                                         || AppController.modeSwitchAllowed)
@@ -277,6 +309,19 @@ Item {
                                     root.selectedMode, proxyPort.text
                                 )
                             }
+                        }
+                        Text {
+                            id: proxyConflict
+                            Layout.fillWidth: true
+                            visible: root.selectedMode === "proxy" && text.length > 0
+                            text: !proxyPort.acceptableInput ? ""
+                                : SplitProxy.enabled && Number(proxyPort.text) === Number(SplitProxy.localPort)
+                                    ? I18n.warp("WARP and the split tunnel listener need different ports.")
+                                    : Number(proxyPort.text) === SplitProxy.lanPort
+                                        ? I18n.warp("WARP and the LAN listener need different ports.") : ""
+                            color: Theme.text
+                            font.pixelSize: 14
+                            wrapMode: Text.Wrap
                         }
                     }
 
@@ -577,6 +622,8 @@ Item {
                     id: routingContent
                     width: routingScroll.availableWidth
                     spacing: 12
+
+                    AdvancedSplitTunnel { id: splitTunnelPanel }
 
                     Panel {
                         id: endpointPanel

@@ -5,6 +5,7 @@ import "../theme"
 
 Item {
     id: root
+    objectName: "guidedTour"
     property int step: 0
     property rect targetRect: Qt.rect(0, 0, 0, 0)
     readonly property int textAlignment: I18n.rtl
@@ -21,6 +22,13 @@ Item {
                 "Choose what Cloudflare WARP should protect."
             ),
             "icon": "shield"
+        },
+        {
+            "target": "split_tunnel",
+            "page": I18n.t("routing", "Routing"),
+            "title": I18n.warp("Advanced split tunnel"),
+            "body": I18n.warp("Connect personal WARP in Proxy mode and enable split tunnel here. Point apps to the displayed HTTP or SOCKS5 address, then add rules for WARP or Direct. Use LAN sharing only on a trusted network; proxy credentials aren’t encrypted."),
+            "icon": "advanced"
         },
         {
             "target": "protocol",

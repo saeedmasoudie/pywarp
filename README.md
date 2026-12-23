@@ -26,6 +26,8 @@ Choose the package that matches your operating system:
   tests all eight. Both save successful and failed attempts in a results table
   with failure reasons, HTTPS request times, and probe failure rates.
 - Custom endpoints and IP or hostname split-tunnel exclusions
+- Advanced split tunnel for personal WARP in Proxy mode, with saved app and
+  domain rules and optional authenticated LAN sharing
 - Personal and supported Zero Trust registration management, plus read-only
   virtual network and Global Acceleration status for supported organizations
 - Difficult-network compatibility controls
@@ -138,3 +140,10 @@ Every contribution helps keep the project alive. Thank you!
 PyWarp is distributed under the GNU General Public License v3.0. Third-party
 notices for the bundled Estedad font and CLDR-derived locale data are included
 under `assets/`.
+
+Advanced split tunnel uses [sing-box](https://github.com/SagerNet/sing-box)
+by nekohasekai and contributors, licensed under
+[GPL-3.0-or-later](https://github.com/SagerNet/sing-box/blob/v1.14.11/LICENSE).
+PyWarp downloads sing-box from the
+[official upstream releases](https://github.com/SagerNet/sing-box/releases)
+when you enable the feature. PyWarp release packages do not bundle sing-box.

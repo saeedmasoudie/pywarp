@@ -42,7 +42,7 @@ MODE_VALUES = (
 DNS_VALUES = ("off", "malware", "full")
 PROTOCOL_VALUES = ("WireGuard", "MASQUE")
 MASQUE_VALUES = ("auto", "h3-only", "h2-only", "h3-with-h2-fallback")
-CURRENT_VERSION = "2.0.3"
+CURRENT_VERSION = "2.0.4"
 CREATE_NO_WINDOW = 0x08000000
 WARP_RELEASES_URL = (
     "https://developers.cloudflare.com/cloudflare-one/team-and-resources/"
@@ -1371,6 +1371,7 @@ class AppController(QObject):
     @Slot(str)
     def navigateToSetting(self, kind: str) -> None:
         page = {
+            "split_tunnel": 3,
             "endpoint": 3,
             "compatibility": 3,
             "smart": 2,
@@ -1423,10 +1424,8 @@ class AppController(QObject):
 
             self._set_busy(True)
             self._run_command_chain(
-                [
-                    ["proxy", "port", str(port)],
-                    ["mode", mode],
-                ],
+                [["proxy", "port", str(port)]]
+                + ([["mode", mode]] if self._mode != mode else []),
                 on_complete=proxy_saved,
                 on_error=proxy_failed,
             )
