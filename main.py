@@ -20,6 +20,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from backend.app_controller import AppController
+from backend.split_proxy import SplitProxy
 from backend.tray_service import TrayService
 
 
@@ -130,6 +131,9 @@ def main() -> int:
     app.setWindowIcon(app_icon)
 
     controller = AppController(configure_logging())
+    data_dir = QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)
+    split_proxy = SplitProxy(controller, Path(data_dir or Path.home() / ".pywarp") / "sing-box")
+    app.aboutToQuit.connect(split_proxy.shutdown)
 
     def handle_exception(exc_type, exc_value, tb) -> None:
         if exc_type is KeyboardInterrupt:
@@ -145,6 +149,7 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(not tray_service.available)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("AppController", controller)
+    engine.rootContext().setContextProperty("SplitProxy", split_proxy)
     engine.rootContext().setContextProperty("TrayService", tray_service)
     engine.load(QUrl.fromLocalFile(str(ROOT / "qml" / "Main.qml")))
     if not engine.rootObjects():
