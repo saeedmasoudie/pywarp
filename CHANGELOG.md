@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## v2.0.5
+
+- Corrects the release build by including the Advanced Split Tunnel backend
+  in the application entry point.
+
+## v2.0.4
+
+- Added Advanced split tunnel for personal WARP in Proxy mode. Route apps,
+  domains, and other matching traffic through WARP or directly using PyWarp’s
+  local HTTP/SOCKS5 proxy.
+- Added verified sing-box installation with progress, automatic start and stop
+  with WARP, and uninstall without deleting rules.
+- Added an app picker and a compact rules table with icons, details, reordering,
+  removal, and local persistence across restarts.
+- Added optional authenticated LAN sharing, off by default and turned off on
+  WARP disconnect.
+- Fixed saving custom WARP proxy ports without switching modes. Added
+  listener-port conflict checks, local proxy loop protection, and compact status
+  indicators for split tunnel and LAN sharing.
+- Added split-tunnel instructions to the README and in-app guide, a guided-tour
+  step in Routing, and translated controls with Persian RTL support.
+
 ## v2.0.0 - 2026-10-12
 ### Changes
 - Rebuilt the interface with Qt Quick and QML.
